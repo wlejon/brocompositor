@@ -52,12 +52,15 @@ include/brocompositor/
   window_manager.h  the policy core (monitors, workspaces, focus history, tiling)
   surface.h         SurfaceSource: shareable GPU images + sync, leased per frame
   shell.h           shell-role vocabulary: Completion<T>, FocusResult, RecoveryReport
+  api.h             Bronze JavaScript API registration entry point (brocompositor_api)
   win/shell_backend.h   Windows shell backend
   win/capture.h         Windows.Graphics.Capture -> SurfaceSource
   mac/shell_backend.h   macOS shell backend, permission query
   mac/capture.h         ScreenCaptureKit -> SurfaceRing (IOSurface + MTLSharedEvent) -> SurfaceSource
   linux/server.h        Wayland server role (ServerBackend, ClientSurface, outputs, input routing)
   linux/server_events.h server-role events: output frames/presents, surface trees, layers, raw input
+  linux/input_events.h  server-role input events: touch, tablet tools/pads, pointer constraints, shortcut inhibit
+  linux/session_events.h server-role session events: XWayland, unmanaged surfaces, lock, idle, capture, gamma
   linux/cpu_mapping.h   CPU view of shm / LINEAR dmabuf images (tests, software hosts)
   vulkan/importer.h     optional Vulkan import: D3D11 handles (Windows), dmabuf + sync_file (Linux),
                         IOSurface + MTLSharedEvent via MoltenVK (macOS)
@@ -69,6 +72,7 @@ CMake targets:
 - `brocompositor::mac` — macOS WindowServer shell backend (`APPLE`)
 - `brocompositor::wayland` — Linux Wayland display server (alias: `brocompositor_wayland`)
 - `brocompositor::vulkan` — optional Vulkan external memory/sync importer
+- `brocompositor_api` — optional Bronze JavaScript binding (`BROCOMPOSITOR_ENABLE_API=ON`)
 - `brocompositor::brocompositor` — interface target linking all available components
 
 The core never moves a window unless the host opts a workspace into a tiling
@@ -219,11 +223,17 @@ API) is a `bro_dependency()` entry in `CMakeLists.txt`, resolved through
   generated with `wayland-scanner` at build time. Without wlroots 0.18 (Ubuntu
   24.04 ships 0.17), Linux builds the portable core, shell plumbing, and Vulkan
   importer.
+- `-DBROCOMPOSITOR_WITH_VULKAN=ON|OFF` (default `ON` when Vulkan headers are
+  found): build the optional Vulkan surface importer (`brocompositor::vulkan`).
 - `-DBROCOMPOSITOR_ENABLE_API=ON|OFF` (default `ON` when top-level): build the
   standalone Bronze JavaScript API (`brocompositor_api`; `bronze` from
   `../bronze` or the head of its `main` branch).
 - `-DBROCOMPOSITOR_BUILD_TESTS=ON|OFF` (default `ON` when top-level): build
   test suites and test client binaries.
+- `-DBROCOMPOSITOR_BUILD_TEST_CLIENTS=ON|OFF` (default `OFF`): build only the
+  scripted Wayland test clients (`bc_wl_client`, `bc_wl_input_client`,
+  `bc_wl_session_client`) for hosts driving them against their own server when
+  `BROCOMPOSITOR_BUILD_TESTS=OFF`.
 - `-DBROCOMPOSITOR_COVERAGE=ON|OFF` (default `OFF`): instrument GCC/Clang with
   `gcov` for code coverage.
 - `-DBROCOMPOSITOR_VULKAN_INCLUDE_DIR=<dir>`: explicit path to Vulkan headers.

@@ -249,6 +249,18 @@ libinput + libseat session) and input devices only: no `wlr_renderer`, no
 All tests are real `ctest` executables (failures counted in every
 configuration, no `assert`).
 
+### Portable Core & Bronze JS API (All Platforms)
+
+| Test | Covers |
+|------|--------|
+| `test_layout` | Pure BSP/dwindle, master-stack, columns, grid layouts, and edge snapping |
+| `test_window_manager` | Core window-manager state, monitors, workspaces, focus history, and tiling transitions |
+| `test_window_policy` | Window placement, rules, floating/tiling policies, and workspace invariants |
+| `test_window_interaction` | Interactive move/resize/snap state machine |
+| `test_event_queue` | Thread-safe MPSC `EventQueue` push, drain, wait, and wake hook |
+| `test_shell_common` | Portable crash-recovery journal atomic persistence and per-process serial workers |
+| `brocompositor_test_api`, `brocompositor_test_api_gc_stress` | Bronze JS API bindings (`brocompositor_api`) and GC stress/poison pass (`BRONZE_GC_STRESS=1;BRONZE_GC_POISON=1`, when `BROCOMPOSITOR_ENABLE_API=ON` and `BRASS_HOST_BACKEND` is available) |
+
 ### Windows
 
 The Windows tests drive the real OS against windows owned by `bc_test_app`, a
@@ -259,6 +271,19 @@ child process they spawn, with the backend's `process_filter` confined to it:
   monitor is compared with its original at the end.
 - The user's foreground window is restored; every Windows test uses a private
   journal directory.
+- `test_win_lifecycle` verifies cross-process window discovery (`WindowAdded`,
+  `WindowChanged`, `WindowRemoved`), geometry, DPI, and title tracking.
+- `test_win_appbar` verifies Explorer edge reservations, stacking, work-area
+  shrinking, and cleanup on release/teardown.
+- `test_win_integration` exercises `WindowManager` policy end-to-end against
+  `win::ShellBackend` and `bc_test_app` windows.
+- `test_win_capture` exercises Windows.Graphics.Capture (`win::WindowCapture`)
+  into shared D3D11 surfaces and frame callbacks.
+- `test_win_shell` exercises desktop-shell role attachment, overlay raising, and
+  shell-hook attention events.
+- `test_vulkan_import` (when `BROCOMPOSITOR_WITH_VULKAN=ON`) imports shared
+  D3D11 texture handles and `ID3D11Fence` timelines into Vulkan and verifies
+  sampled pixels.
 - `test_win_focus` skips (exit 77) while the input desktop is not the user's
   Default desktop (screen saver, lock screen), since nothing can take the
   foreground then; a focus step that fails while low-level hooks saw real

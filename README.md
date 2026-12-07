@@ -82,8 +82,9 @@ add_subdirectory(path/to/brocompositor)   # or bro_dependency(brocompositor)
 target_link_libraries(my_app PRIVATE brocompositor::brocompositor)
 ```
 
-Key CMake options: `BROCOMPOSITOR_WITH_WAYLAND`, `BROCOMPOSITOR_ENABLE_API`,
-`BROCOMPOSITOR_BUILD_TESTS`, `BROCOMPOSITOR_COVERAGE`, and
+Key CMake options: `BROCOMPOSITOR_WITH_WAYLAND`, `BROCOMPOSITOR_WITH_VULKAN`,
+`BROCOMPOSITOR_ENABLE_API`, `BROCOMPOSITOR_BUILD_TESTS`,
+`BROCOMPOSITOR_BUILD_TEST_CLIENTS`, `BROCOMPOSITOR_COVERAGE`, and
 `BROCOMPOSITOR_VULKAN_INCLUDE_DIR`.
 
 ## Documentation

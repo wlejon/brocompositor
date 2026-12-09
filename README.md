@@ -75,7 +75,7 @@ ctest --test-dir build-release --output-on-failure
 ### Consuming in CMake
 
 Link `brocompositor::brocompositor` for all available targets, or pick
-individual targets (`core`, `win`, `mac`, `wayland`, `vulkan`):
+individual targets (`brocompositor::core`, `brocompositor::win`, `brocompositor::mac`, `brocompositor::wayland`, `brocompositor::vulkan`):
 
 ```cmake
 add_subdirectory(path/to/brocompositor)   # or bro_dependency(brocompositor)

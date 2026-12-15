@@ -106,6 +106,7 @@ bool describe_target(wlr_buffer* b, SharedImage* out, std::vector<int>* fds) {
         out->drm_format = shm.format;
         out->format = pixel_format_of(shm.format);
         int fd = fcntl(shm.fd, F_DUPFD_CLOEXEC, 3);
+        if (fd < 0) return false;
         fds->push_back(fd);
         out->planes.push_back(SharedPlane{from_fd(fd), uint32_t(shm.offset), uint32_t(shm.stride)});
         out->id = next_image_id();
@@ -121,6 +122,8 @@ void release_job(CaptureJob& job) {
     job.buffer_destroy.disconnect();
     if (job.buffer) wlr_buffer_unlock(job.buffer);
     job.buffer = nullptr;
+    if (job.source_buffer) wlr_buffer_unlock(job.source_buffer);
+    job.source_buffer = nullptr;
 }
 
 void finish_job(std::unique_ptr<CaptureJob> job, bool ok) {
@@ -129,6 +132,8 @@ void finish_job(std::unique_ptr<CaptureJob> job, bool ok) {
 }
 
 }  // namespace
+
+CaptureJob::~CaptureJob() { release_job(*this); }
 
 // ---------------------------------------------------------------- capture_util.h
 
@@ -207,6 +212,7 @@ void Server::run_output_capture(std::unique_ptr<CaptureJob> job, OutputImageSlot
     if (!config.host_capture_copies && cpu_copy(src, job->region, job->buffer))
         return finish_job(std::move(job), true);
     if (!describe_target(job->buffer, &job->target, &job->fds)) return finish_job(std::move(job), false);
+    if (wlr_buffer* sb = slot_buffer(source)) job->source_buffer = wlr_buffer_lock(sb);
     CaptureRequest req;
     req.id = job->id = next_capture++;
     req.output = job->output;

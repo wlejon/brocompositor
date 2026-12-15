@@ -168,7 +168,16 @@ const wlr_data_source_impl kHostSourceImpl = {
             ::close(fd);
         },
     .accept = nullptr,
-    .destroy = [](wlr_data_source* s) { host_source(s)->srv->host_drag_ended(host_source(s)); },
+    .destroy =
+        [](wlr_data_source* s) {
+            auto* h = host_source(s);
+            if (h->srv) {
+                h->srv->host_drag_ended(h);
+            } else {
+                delete h->data;
+                delete h;
+            }
+        },
     .dnd_drop = [](wlr_data_source* s) { host_source(s)->dropped = true; },
     .dnd_finish =
         [](wlr_data_source* s) {

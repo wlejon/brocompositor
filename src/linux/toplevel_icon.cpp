@@ -51,6 +51,10 @@ bool copy_pixels(wlr_buffer* b, std::vector<uint8_t>& out) {
         return false;
     }
     const int w = b->width, h = b->height;
+    if (w <= 0 || h <= 0 || w > 512 || h > 512 || stride < size_t(w) * 4) {
+        wlr_buffer_end_data_ptr_access(b);
+        return false;
+    }
     out.resize(size_t(w) * size_t(h) * 4);
     for (int y = 0; y < h; ++y) {
         const auto* s = static_cast<const uint8_t*>(data) + size_t(y) * stride;
@@ -93,7 +97,8 @@ const struct xdg_toplevel_icon_v1_interface kIconImpl = {
             return;
         }
         wlr_buffer* b = wlr_buffer_try_from_resource(buffer);
-        if (!b || b->width != b->height || b->width <= 0) {
+        wlr_shm_attributes shm{};
+        if (!b || b->width != b->height || b->width <= 0 || b->width > 512 || !wlr_buffer_get_shm(b, &shm)) {
             if (b) wlr_buffer_unlock(b);
             wl_resource_post_error(r, XDG_TOPLEVEL_ICON_V1_ERROR_INVALID_BUFFER, "the buffer is not a square wl_shm buffer");
             return;
@@ -110,7 +115,7 @@ const struct xdg_toplevel_icon_v1_interface kIconImpl = {
         auto& imgs = o->set->images;
         imgs.erase(std::remove_if(imgs.begin(), imgs.end(), [&](const WindowIcon& i) { return i.size == img.size; }),
                    imgs.end());
-        imgs.push_back(std::move(img));
+        if (imgs.size() < 16) imgs.push_back(std::move(img));
     },
 };
 

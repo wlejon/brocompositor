@@ -163,14 +163,17 @@ struct CaptureJob {
     Rect region;          // output pixels (output source)
     float scale = 1.0f;   // window source
     bool cursor = false;
-    wlr_buffer* buffer = nullptr;  // locked while the job lives
-    std::vector<int> fds;          // dup()ed fds of `target` while the host copies
+    wlr_buffer* buffer = nullptr;         // locked while the job lives
+    wlr_buffer* source_buffer = nullptr;  // locked while an async output capture lives
+    std::vector<int> fds;                 // dup()ed fds of `target` while the host copies
     SharedImage target;
-    std::vector<Rect> damage;      // reported to the client with the result
+    std::vector<Rect> damage;             // reported to the client with the result
     int64_t when_ns = 0;
     // Called once with the outcome (the job is destroyed right after).
     std::function<void(CaptureJob&, bool ok)> finish;
     Listener buffer_destroy;
+
+    ~CaptureJob();
 };
 
 // Waits for the next present of an output: called after each successful

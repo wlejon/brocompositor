@@ -553,10 +553,16 @@ std::vector<Command> WindowManager::focus_direction(Direction dir) {
 
 std::vector<Command> WindowManager::swap(WindowId a, WindowId b) {
     auto ia = windows_.find(a), ib = windows_.find(b);
-    if (ia == windows_.end() || ib == windows_.end() || ia->second.ws != ib->second.ws) return {};
-    Ws& ws = workspaces_.at(ia->second.ws);
-    std::iter_swap(std::find(ws.order.begin(), ws.order.end(), a),
-                   std::find(ws.order.begin(), ws.order.end(), b));
+    if (ia == windows_.end() || ib == windows_.end() || ia->second.ws != ib->second.ws ||
+        ia->second.ws == kNoWorkspace)
+        return {};
+    auto iw = workspaces_.find(ia->second.ws);
+    if (iw == workspaces_.end()) return {};
+    Ws& ws = iw->second;
+    auto fa = std::find(ws.order.begin(), ws.order.end(), a);
+    auto fb = std::find(ws.order.begin(), ws.order.end(), b);
+    if (fa == ws.order.end() || fb == ws.order.end()) return {};
+    std::iter_swap(fa, fb);
     do_relayout(ws.id);
     return take();
 }

@@ -10,6 +10,7 @@
 
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -29,12 +30,16 @@ void make_inert(wl_resource* r) {
     if (GammaCtl* c = ctl_of(r)) c->output = kNoMonitor;
 }
 
-// Reads exactly `n` bytes (the client may hand a pipe).
-bool read_all(int fd, void* dst, size_t n) {
+// Reads exactly `n` bytes from a regular file / memfd without ever blocking on a pipe.
+bool read_gamma_file(int fd, void* dst, size_t n) {
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0 || size_t(st.st_size) != n) {
+        return false;
+    }
     auto* p = static_cast<uint8_t*>(dst);
     size_t got = 0;
     while (got < n) {
-        ssize_t r = ::read(fd, p + got, n - got);
+        ssize_t r = ::pread(fd, p + got, n - got, off_t(got));
         if (r < 0 && errno == EINTR) continue;
         if (r <= 0) return false;
         got += size_t(r);
@@ -72,10 +77,7 @@ const struct zwlr_gamma_control_v1_interface kControlImpl = {
             return;
         }
         std::vector<uint16_t> ramps(size_t(out->gamma.size) * 3);
-        // A blocking read: wlroots does the same; the fd is a memfd / file in practice.
-        int flags = fcntl(fd, F_GETFL);
-        if (flags != -1) fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
-        bool ok = read_all(fd, ramps.data(), ramps.size() * sizeof(uint16_t));
+        bool ok = read_gamma_file(fd, ramps.data(), ramps.size() * sizeof(uint16_t));
         ::close(fd);
         if (!ok) {
             zwlr_gamma_control_v1_send_failed(r);

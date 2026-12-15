@@ -157,6 +157,8 @@ std::optional<ImportedImage> import_image(Importer& self, Importer::Impl& d, con
         return std::nullopt;
     };
     if (image.type != ImageHandleType::DmaBuf) return fail("unsupported image handle type (only dmabufs import)");
+    if (image.width == 0 || image.height == 0 || image.width > 16384 || image.height > 16384)
+        return fail("invalid dmabuf dimensions");
     const size_t n = image.planes.size();
     if (n == 0 || n > 4) return fail("a dmabuf needs 1-4 planes");
     if (image.drm_modifier == kModInvalid) return fail("dmabufs without an explicit modifier are not supported");
@@ -238,6 +240,11 @@ std::optional<ImportedImage> import_image(Importer& self, Importer::Impl& d, con
         }
         off_t size = lseek(fd, 0, SEEK_END);
         lseek(fd, 0, SEEK_SET);
+        if (size > 0 && VkDeviceSize(size) < req.memoryRequirements.size) {
+            close(fd);
+            self.destroy(out);
+            return fail("dmabuf backing size is smaller than image memory requirements");
+        }
 
         VkMemoryDedicatedAllocateInfo dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
         dedicated.image = out.image;

@@ -53,7 +53,10 @@ bool Server::apply_output_state(OutputRec& out, wlr_output_state* st) {
     bool enabling = (st->committed & WLR_OUTPUT_STATE_ENABLED) ? st->enabled : o->enabled;
     if (!enabling) {
         bool ok = wlr_output_commit_state(o, st);
-        if (ok) free_output_images(out);
+        if (ok) {
+            free_output_images(out);
+            lock_output_presented(out.id);
+        }
         return ok;
     }
     Size sz = target_size(o, st);
@@ -169,11 +172,19 @@ void Server::on_new_output(wlr_output* o) {
         free_output_images(*out);
         for (auto& [k, l] : layers)
             if (l->layer->output == out->output) l->layer->output = nullptr;
-        for (auto& [k, t] : toplevels) t->entered.erase(out->output);
+        for (auto& p : pointers)
+            if (p && p->mapped_output == out->output) p->mapped_output = nullptr;
+        for (auto& [k, t] : toplevels) {
+            t->entered.erase(out->output);
+            if (t->foreign) t->foreign->outputs.erase(out->output);
+        }
 #ifdef BC_HAVE_XWAYLAND
-        for (auto& [k, x] : xsurfaces) x->entered.erase(out->output);
+        for (auto& [k, x] : xsurfaces) {
+            x->entered.erase(out->output);
+            if (x->foreign) x->foreign->outputs.erase(out->output);
+        }
 #endif
-        lock_waiting.erase(id);
+        lock_output_presented(id);
         {
             std::lock_guard<std::mutex> lock(mirror.m);
             mirror.outputs.erase(id);

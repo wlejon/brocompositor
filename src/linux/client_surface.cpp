@@ -83,7 +83,13 @@ void ClientSurfaceImpl::release(const Frame& frame) {
         auto it = images_.find(frame.image_id);
         if (it != images_.end() && it->second->leases) {
             --it->second->leases;
-            unlock = it->second->leases == 0 && !is_current_locked(frame.image_id) && it->second->locked;
+            if (it->second->leases == 0 && !is_current_locked(frame.image_id)) {
+                if (it->second->copy) {
+                    images_.erase(it);
+                } else {
+                    unlock = it->second->locked;
+                }
+            }
         }
         drop_superseded_frames_locked();
     }
@@ -319,21 +325,36 @@ ClientSurfaceImpl::Img* ClientSurfaceImpl::register_buffer(wlr_buffer* buffer, s
 }
 
 ClientSurfaceImpl::Img* ClientSurfaceImpl::copy_buffer(wlr_buffer* buffer) {
+    if (!buffer || buffer->width <= 0 || buffer->height <= 0 ||
+        buffer->width > 16384 || buffer->height > 16384)
+        return nullptr;
     void* data = nullptr;
     uint32_t format = 0;
     size_t stride = 0;
     if (!wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride))
         return nullptr;
-    size_t row = size_t(buffer->width) * 4;
-    size_t size = row * size_t(buffer->height);
+    const size_t bpp = bytes_per_pixel(format);
+    if (bpp == 0) {
+        wlr_buffer_end_data_ptr_access(buffer);
+        return nullptr;
+    }
+    const size_t row = size_t(buffer->width) * bpp;
+    const size_t size = row * size_t(buffer->height);
+    if (size == 0 || stride < row) {
+        wlr_buffer_end_data_ptr_access(buffer);
+        return nullptr;
+    }
     Img* target = nullptr;
-    // Reuse the current copy image when nobody leases it.
+    // Reuse the current copy image when nobody leases it and dimensions+format match.
     if (has_current_ && !frames_.empty()) {
         auto it = images_.find(frames_.back().frame.image_id);
-        if (it != images_.end() && it->second->copy && it->second->leases == 0 && it->second->copy_size == size &&
-            it->second->desc.drm_format == format)
+        if (it != images_.end() && it->second->copy && it->second->leases == 0 &&
+            it->second->desc.width == uint32_t(buffer->width) &&
+            it->second->desc.height == uint32_t(buffer->height) &&
+            it->second->copy_size == size && it->second->desc.drm_format == format)
             target = it->second.get();
     }
+    bool created = false;
     if (!target) {
         int fd = create_memfd("brocompositor-copy", size);
         if (fd < 0) {
@@ -355,14 +376,18 @@ ClientSurfaceImpl::Img* ClientSurfaceImpl::copy_buffer(wlr_buffer* buffer) {
         target = img.get();
         images_[img->desc.id] = std::move(img);
         ++generation_;
+        created = true;
     }
     void* dst = mmap(nullptr, size, PROT_WRITE, MAP_SHARED, target->fds[0], 0);
-    if (dst != MAP_FAILED) {
-        for (int y = 0; y < buffer->height; ++y)
-            std::memcpy(static_cast<uint8_t*>(dst) + size_t(y) * row,
-                        static_cast<const uint8_t*>(data) + size_t(y) * stride, std::min(row, stride));
-        munmap(dst, size);
+    if (dst == MAP_FAILED) {
+        wlr_buffer_end_data_ptr_access(buffer);
+        if (created) images_.erase(target->desc.id);
+        return nullptr;
     }
+    for (int y = 0; y < buffer->height; ++y)
+        std::memcpy(static_cast<uint8_t*>(dst) + size_t(y) * row,
+                    static_cast<const uint8_t*>(data) + size_t(y) * stride, row);
+    munmap(dst, size);
     wlr_buffer_end_data_ptr_access(buffer);
     return target;
 }
@@ -468,7 +493,9 @@ bool ClientSurfaceImpl::apply_commit() {
         if (old_image && !is_current_locked(old_image)) {
             auto it = images_.find(old_image);
             if (it != images_.end() && it->second->leases == 0) {
-                if (it->second->locked) {
+                if (it->second->copy) {
+                    images_.erase(it);
+                } else if (it->second->locked) {
                     it->second->locked = false;
                     unlock.push_back(it->second->buffer);
                 }

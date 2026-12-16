@@ -92,6 +92,7 @@ bool describe_target(wlr_buffer* b, SharedImage* out, std::vector<int>* fds) {
         out->drm_modifier = dma.modifier;
         for (int i = 0; i < dma.n_planes; ++i) {
             int fd = fcntl(dma.fd[i], F_DUPFD_CLOEXEC, 3);
+            if (fd < 0) return false;
             fds->push_back(fd);
             out->planes.push_back(SharedPlane{from_fd(fd), dma.offset[i], dma.stride[i]});
         }
@@ -207,7 +208,7 @@ int64_t monotonic_ns() {
 // ---------------------------------------------------------------- jobs
 
 void Server::run_output_capture(std::unique_ptr<CaptureJob> job, OutputImageSlot* source) {
-    if (!source || !job->buffer) return finish_job(std::move(job), false);
+    if (!source || !job->buffer || locked()) return finish_job(std::move(job), false);
     const SharedImage& src = slot_desc(source);
     if (!config.host_capture_copies && cpu_copy(src, job->region, job->buffer))
         return finish_job(std::move(job), true);
@@ -247,8 +248,8 @@ void Server::capture_done(uint64_t id, bool ok, int render_done_fd) {
     if (it == captures.end()) return;
     std::unique_ptr<CaptureJob> job = std::move(it->second);
     captures.erase(it);
-    // A window captured while the session got locked is not handed out.
-    if (job->window != kNoWindow && locked()) ok = false;
+    // A frame captured while the session got locked is not handed out.
+    if (locked()) ok = false;
     finish_job(std::move(job), ok);
 }
 

@@ -18,7 +18,7 @@ namespace {
 
 std::atomic<uint64_t> g_image_id{1};
 
-SharedImage describe_dmabuf(const wlr_dmabuf_attributes& a, std::vector<int>* fds) {
+bool describe_dmabuf(const wlr_dmabuf_attributes& a, SharedImage* out, std::vector<int>* fds) {
     SharedImage d;
     d.type = ImageHandleType::DmaBuf;
     d.width = uint32_t(a.width);
@@ -28,10 +28,12 @@ SharedImage describe_dmabuf(const wlr_dmabuf_attributes& a, std::vector<int>* fd
     d.drm_modifier = a.modifier;
     for (int i = 0; i < a.n_planes; ++i) {
         int fd = fcntl(a.fd[i], F_DUPFD_CLOEXEC, 3);
+        if (fd < 0) return false;
         fds->push_back(fd);
         d.planes.push_back(SharedPlane{from_fd(fd), a.offset[i], a.stride[i]});
     }
-    return d;
+    *out = std::move(d);
+    return true;
 }
 
 }  // namespace
@@ -42,10 +44,12 @@ ClientSurfaceImpl::ClientSurfaceImpl(Server* server, std::shared_ptr<Dispatcher>
                                      std::shared_ptr<LockGate> gate, SurfaceId id, wlr_surface* surface)
     : server_(server), dispatcher_(std::move(dispatcher)), gate_(std::move(gate)), id_(id), surface_(surface) {}
 
+ClientSurfaceImpl::Img::~Img() {
+    for (int fd : fds)
+        if (fd >= 0) ::close(fd);
+}
+
 ClientSurfaceImpl::~ClientSurfaceImpl() {
-    for (auto& [id, img] : images_)
-        for (int fd : img->fds)
-            if (fd >= 0) ::close(fd);
     for (auto& f : frames_)
         if (f.sync_fd >= 0) ::close(f.sync_fd);
 }
@@ -270,8 +274,6 @@ void ClientSurfaceImpl::unlock_if_idle(uint64_t image_id) {
 void ClientSurfaceImpl::retire_image_locked(uint64_t image_id) {
     auto it = images_.find(image_id);
     if (it == images_.end()) return;
-    for (int fd : it->second->fds)
-        if (fd >= 0) ::close(fd);
     if (it->second->buffer) by_buffer_.erase(it->second->buffer);
     images_.erase(it);
     ++generation_;
@@ -288,9 +290,10 @@ ClientSurfaceImpl::Img* ClientSurfaceImpl::register_buffer(wlr_buffer* buffer, s
     wlr_dmabuf_attributes dma{};
     wlr_shm_attributes shm{};
     if (wlr_buffer_get_dmabuf(buffer, &dma)) {
-        img->desc = describe_dmabuf(dma, &img->fds);
+        if (!describe_dmabuf(dma, &img->desc, &img->fds)) return nullptr;
     } else if (wlr_buffer_get_shm(buffer, &shm)) {
         int fd = fcntl(shm.fd, F_DUPFD_CLOEXEC, 3);
+        if (fd < 0) return nullptr;
         img->fds.push_back(fd);
         img->desc.type = ImageHandleType::ShmFd;
         img->desc.width = uint32_t(shm.width);

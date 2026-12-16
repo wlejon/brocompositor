@@ -61,6 +61,11 @@ public:
 
 private:
     struct Img {
+        Img() = default;
+        Img(const Img&) = delete;
+        Img& operator=(const Img&) = delete;
+        ~Img();
+
         SharedImage desc;
         std::vector<int> fds;
         wlr_buffer* buffer = nullptr;  // server thread only; null for copies

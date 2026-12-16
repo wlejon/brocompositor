@@ -186,12 +186,12 @@ void installEventsOnto(Value compObj) {
         ArgReader reader(args);
         if (reader.count() == 0) return ev::fromBool(false);
 
-        std::lock_guard lock(g_comp_mu);
         if (reader.isObject(0)) {
             ev::Persistent objP(reader.get(0));
             double id = ArgReader::getPropDouble(objP.get(), "id", 0.0);
             if (id > 0) {
                 uint64_t targetId = static_cast<uint64_t>(id);
+                std::lock_guard lock(g_comp_mu);
                 size_t removed = std::erase_if(g_listeners, [targetId](const auto& l) {
                     return l.id == targetId;
                 });
@@ -202,12 +202,15 @@ void installEventsOnto(Value compObj) {
         if (reader.isString(0)) {
             std::string event = reader.getString(0);
             if (reader.isFunction(1)) {
-                Value targetCb = reader.get(1);
+                ev::Persistent targetCbP(reader.get(1));
+                std::lock_guard lock(g_comp_mu);
+                Value targetCb = targetCbP.get();
                 size_t removed = std::erase_if(g_listeners, [&](const auto& l) {
                     return l.event_type == event && l.callback && (l.callback->get() == targetCb);
                 });
                 return ev::fromBool(removed > 0);
             }
+            std::lock_guard lock(g_comp_mu);
             size_t removed = std::erase_if(g_listeners, [&](const auto& l) {
                 return l.event_type == event;
             });

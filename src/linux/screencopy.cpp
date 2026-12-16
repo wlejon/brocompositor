@@ -72,7 +72,7 @@ void frame_copy(wl_resource* resource, wl_resource* buffer_resource, bool with_d
     }
     f->used = true;
     OutputRec* out = s->output_rec(f->output);
-    if (!out || !out->output->enabled) return send_failed(*f);
+    if (s->locked() || !out || !out->output->enabled) return send_failed(*f);
     wlr_buffer* buffer = wlr_buffer_try_from_resource(buffer_resource);
     if (!capture_buffer_ok(buffer, f->format, f->region.width, f->region.height)) {
         if (buffer) wlr_buffer_unlock(buffer);
@@ -150,7 +150,7 @@ void capture(wl_client* client, wl_resource* manager, uint32_t id, int32_t overl
 
     wlr_output* wo = wlr_output_from_resource(output);
     OutputRec* out = wo ? s->output_rec(wo) : nullptr;
-    if (!out || !wo->enabled) {
+    if (s->locked() || !out || !wo->enabled) {
         f->used = true;
         zwlr_screencopy_frame_v1_send_failed(fr);
         return;
@@ -162,13 +162,19 @@ void capture(wl_client* client, wl_resource* manager, uint32_t id, int32_t overl
     if (logical_region) {
         // Logical (layout-sized) coordinates to output pixels, clipped.
         double sx = wo->scale > 0 ? wo->scale : 1.0;
-        int x0 = int(std::floor(logical_region->x * sx)), y0 = int(std::floor(logical_region->y * sx));
-        int x1 = int(std::ceil((logical_region->x + logical_region->width) * sx));
-        int y1 = int(std::ceil((logical_region->y + logical_region->height) * sx));
-        x0 = std::clamp(x0, 0, info.width);
-        y0 = std::clamp(y0, 0, info.height);
-        x1 = std::clamp(x1, 0, info.width);
-        y1 = std::clamp(y1, 0, info.height);
+        const int64_t lx0 = logical_region->x;
+        const int64_t ly0 = logical_region->y;
+        const int64_t lx1 = lx0 + logical_region->width;
+        const int64_t ly1 = ly0 + logical_region->height;
+        auto clamp_coord = [](double v, int max_v) -> int {
+            if (std::isnan(v) || v <= 0.0) return 0;
+            if (v >= double(max_v)) return max_v;
+            return int(static_cast<int64_t>(v));
+        };
+        int x0 = clamp_coord(std::floor(double(lx0) * sx), info.width);
+        int y0 = clamp_coord(std::floor(double(ly0) * sx), info.height);
+        int x1 = clamp_coord(std::ceil(double(lx1) * sx), info.width);
+        int y1 = clamp_coord(std::ceil(double(ly1) * sx), info.height);
         if (x1 <= x0 || y1 <= y0) {
             f->used = true;
             zwlr_screencopy_frame_v1_send_failed(fr);

@@ -89,6 +89,7 @@ struct CopyFrame {
     wl_resource* resource = nullptr;  // null once destroyed
     wlr_buffer* buffer = nullptr;     // attached (locked)
     std::vector<Rect> buffer_damage;
+    bool buffer_damage_full = false;
     bool captured = false;
 };
 using CopyFramePtr = std::shared_ptr<CopyFrame>;
@@ -105,6 +106,7 @@ void stop_session(Session& s) {
 // Buffer constraints of the source as it is now. False when the source is gone.
 bool current_constraints(Session& s, int* w, int* h, uint32_t* format, float* scale) {
     Server* srv = s.srv;
+    if (srv->locked()) return false;
     if (s.src.output != kNoMonitor) {
         OutputRec* out = srv->output_rec(s.src.output);
         if (!out || !out->output->enabled) return false;
@@ -115,7 +117,7 @@ bool current_constraints(Session& s, int* w, int* h, uint32_t* format, float* sc
         *scale = 1.0f;
         return true;
     }
-    if (s.src.window == kNoWindow || srv->locked()) return false;
+    if (s.src.window == kNoWindow) return false;
     WindowRef ref = srv->window_ref(s.src.window);
     if (!ref) return false;
     const WindowSnapshot& snap = ref.xdg ? ref.xdg->snap : ref.x->snap;
@@ -170,11 +172,14 @@ void frame_ready(const CopyFramePtr& f, CaptureJob& job, bool ok) {
         ext_image_copy_capture_frame_v1_send_damage(f->resource, r.x, r.y, r.width, r.height);
     // Buffer damage was copied too, so it changed: report what the source
     // damage does not already cover.
-    for (const Rect& r : f->buffer_damage) {
+    const std::vector<Rect> full_fallback = {Rect{0, 0, f->session->width, f->session->height}};
+    const std::vector<Rect>& bdamage = f->buffer_damage_full ? full_fallback : f->buffer_damage;
+    for (const Rect& r : bdamage) {
         bool covered = false;
         for (const Rect& d : job.damage)
-            covered = covered || (r.x >= d.x && r.y >= d.y && r.x + r.width <= d.x + d.width &&
-                                  r.y + r.height <= d.y + d.height);
+            covered = covered || (r.x >= d.x && r.y >= d.y &&
+                                  int64_t(r.x) + r.width <= int64_t(d.x) + d.width &&
+                                  int64_t(r.y) + r.height <= int64_t(d.y) + d.height);
         if (!covered) ext_image_copy_capture_frame_v1_send_damage(f->resource, r.x, r.y, r.width, r.height);
     }
     uint32_t hi, lo, ns;
@@ -291,6 +296,13 @@ const struct ext_image_copy_capture_frame_v1_interface kFrameImpl = {
         }
         if (x < 0 || y < 0 || w <= 0 || h <= 0) {
             wl_resource_post_error(r, EXT_IMAGE_COPY_CAPTURE_FRAME_V1_ERROR_INVALID_BUFFER_DAMAGE, "invalid damage");
+            return;
+        }
+        if (f->buffer_damage_full) return;
+        constexpr size_t kMaxBufferDamage = 256;
+        if (f->buffer_damage.size() >= kMaxBufferDamage) {
+            f->buffer_damage.clear();
+            f->buffer_damage_full = true;
             return;
         }
         f->buffer_damage.push_back(Rect{x, y, w, h});

@@ -470,15 +470,23 @@ bool ClientSurfaceImpl::apply_commit() {
             rec.frame.content = Size{buffer->width, buffer->height};
             int n = 0;
             const pixman_box32_t* boxes = pixman_region32_rectangles(&s->buffer_damage, &n);
-            bool full = n == 0;
-            for (int i = 0; i < n; ++i)
-                rec.frame.damage.push_back(Rect{boxes[i].x1, boxes[i].y1, boxes[i].x2 - boxes[i].x1,
-                                                boxes[i].y2 - boxes[i].y1});
+            const Rect all{0, 0, buffer->width, buffer->height};
+            bool full = n <= 0;
+            for (int i = 0; i < n; ++i) {
+                const int64_t x1 = std::clamp<int64_t>(boxes[i].x1, 0, buffer->width);
+                const int64_t y1 = std::clamp<int64_t>(boxes[i].y1, 0, buffer->height);
+                const int64_t x2 = std::clamp<int64_t>(boxes[i].x2, 0, buffer->width);
+                const int64_t y2 = std::clamp<int64_t>(boxes[i].y2, 0, buffer->height);
+                if (x2 > x1 && y2 > y1) {
+                    rec.frame.damage.push_back(Rect{int32_t(x1), int32_t(y1),
+                                                    int32_t(x2 - x1), int32_t(y2 - y1)});
+                }
+            }
             if (!full) {
-                Rect all{0, 0, buffer->width, buffer->height};
                 full = rec.frame.damage.size() == 1 && rec.frame.damage[0].contains(all);
             }
-            if (full) {
+            constexpr size_t kMaxPendingDamageRects = 256;
+            if (full || pending_damage_.size() + rec.frame.damage.size() > kMaxPendingDamageRects) {
                 damage_full_ = true;
                 pending_damage_.clear();
             } else if (!damage_full_) {

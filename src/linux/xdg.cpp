@@ -32,7 +32,8 @@ ToplevelRec* Server::toplevel(WindowId id) {
 Point Server::root_origin(ToplevelRec& t) {
     wlr_box geo{};
     wlr_xdg_surface_get_geometry(t.xdg->base, &geo);
-    return Point{t.pos.x - geo.x, t.pos.y - geo.y};
+    return Point{detail::sat_i32(int64_t(t.pos.x) - int64_t(geo.x)),
+                 detail::sat_i32(int64_t(t.pos.y) - int64_t(geo.y))};
 }
 
 WindowSnapshot Server::snapshot(ToplevelRec& t) {
